@@ -55,14 +55,6 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Words that identify non-app utility links (privacy policy, support, etc.)
-const UTILITY_WORDS = [
-  'privacy', 'policy', 'terms', 'support', 'help center',
-  'contact', 'legal', 'accessibility', 'cookie', 'copyright',
-  'sign out', 'sign in', 'log out', 'log in', 'logout', 'login',
-  'feedback', 'report a bug', 'status',
-];
-
 function scrapeApps() {
   const teamHost = location.hostname; // e.g. "acme.cloudflareaccess.com"
   const seen = new Map();             // keyed by resolved hostname
@@ -72,8 +64,14 @@ function scrapeApps() {
 
   root.querySelectorAll('a[href]').forEach(link => {
     try {
-      // Skip links that live inside footer, header, nav, or the top bar
-      if (link.closest('footer, header, nav, [role="navigation"], [role="contentinfo"], [role="banner"], .bar')) return;
+      // Only process links that contain a .text div — that's the app tile structure.
+      // Footer/nav/utility links don't have this, so this single check replaces
+      // most of the heuristic filtering we were doing before.
+      const textEl = link.querySelector('div.text');
+      if (!textEl) return;
+
+      const name = textEl.textContent.trim();
+      if (!name) return;
 
       let url = new URL(link.href);
 
@@ -92,13 +90,6 @@ function scrapeApps() {
       if (url.hostname.endsWith('cloudflareaccess.com')) return;
       if (seen.has(url.hostname)) return;
 
-      const name = extractName(link);
-      if (!name) return;
-
-      // Skip links whose visible text identifies them as utility/legal links
-      const nameLower = name.toLowerCase();
-      if (UTILITY_WORDS.some(w => nameLower.includes(w))) return;
-
       const imgEl = link.querySelector('img:not([aria-hidden="true"])');
       const logoUrl =
         imgEl?.src && !imgEl.src.startsWith('data:') ? imgEl.src : null;
@@ -114,31 +105,4 @@ function scrapeApps() {
   });
 
   return [...seen.values()];
-}
-
-function extractName(link) {
-  // Prefer explicit labels
-  const aria = link.getAttribute('aria-label')?.trim();
-  if (aria) return aria;
-
-  const title = link.getAttribute('title')?.trim();
-  if (title) return title;
-
-  const imgAlt = link.querySelector('img[alt]')?.alt?.trim();
-  if (imgAlt) return imgAlt;
-
-  // Fall back to visible text — skip svg-only nodes
-  const text = [...link.querySelectorAll('*')]
-    .filter(el => !el.closest('svg') && el.childNodes.length)
-    .flatMap(el => [...el.childNodes])
-    .filter(n => n.nodeType === Node.TEXT_NODE)
-    .map(n => n.textContent.trim())
-    .filter(t => t.length > 0 && t.length < 80)
-    .join(' ')
-    .trim();
-
-  if (text) return text;
-
-  const fallback = link.textContent.trim();
-  return fallback.length > 0 && fallback.length < 80 ? fallback : null;
 }
