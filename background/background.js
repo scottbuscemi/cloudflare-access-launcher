@@ -3,7 +3,18 @@
 
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-let syncTabId = null; // tab the extension opened for syncing
+// syncTabId is stored in chrome.storage.session so it survives service worker
+// restarts (MV3 workers are killed after ~30s of inactivity).
+async function getSyncTabId() {
+  const { syncTabId } = await storeGet('session', ['syncTabId']);
+  return syncTabId ?? null;
+}
+async function setSyncTabId(id) {
+  await chrome.storage.session.set({ syncTabId: id });
+}
+async function clearSyncTabId() {
+  await chrome.storage.session.remove('syncTabId');
+}
 
 // ── Message router ────────────────────────────────────────────────────────────
 
@@ -33,48 +44,54 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // ── App Launcher tab closed by user before content script fired ───────────────
-chrome.tabs.onRemoved.addListener(tabId => {
-  if (tabId === syncTabId) syncTabId = null;
+chrome.tabs.onRemoved.addListener(async tabId => {
+  const syncTabId = await getSyncTabId();
+  if (tabId === syncTabId) clearSyncTabId();
 });
 
 // ── Passive refresh: content script fires whenever user visits App Launcher ───
 async function onAppsFound(apps, identity, fromTabId) {
   const prev = await storedApps();
-  if (apps.length === 0 && prev.length > 0) return; // don't wipe good cache on blank
+  if (apps.length === 0 && prev.length > 0) {
+    console.log('[CF Launcher BG] Content script found 0 apps; keeping existing cache');
+  } else {
+    await chrome.storage.local.set({ apps, identity, lastSync: Date.now() });
+    console.log('[CF Launcher BG] Cached', apps.length, 'apps');
+  }
 
-  await chrome.storage.local.set({ apps, identity, lastSync: Date.now() });
-
-  // Close the tab only if we opened it
+  // Close the tab if we opened it
+  const syncTabId = await getSyncTabId();
   if (fromTabId != null && fromTabId === syncTabId) {
     chrome.tabs.remove(fromTabId).catch(() => {});
-    syncTabId = null;
+    await clearSyncTabId();
   }
 
   // Update badge
-  const count = apps.length;
+  const count = apps.length || prev.length;
   chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
   chrome.action.setBadgeBackgroundColor({ color: '#F48120' });
 
   // Notify popup if open
-  chrome.runtime.sendMessage({ type: 'APPS_READY', apps, identity }).catch(() => {});
+  const toSend = apps.length > 0 ? apps : prev;
+  chrome.runtime.sendMessage({ type: 'APPS_READY', apps: toSend, identity }).catch(() => {});
 }
 
 // ── Open the App Launcher tab ─────────────────────────────────────────────────
 async function startSync(teamDomain) {
   const url = `https://${teamDomain}.cloudflareaccess.com/`;
+  const existingId = await getSyncTabId();
 
-  // Re-use an existing sync tab
-  if (syncTabId != null) {
+  if (existingId != null) {
     try {
-      await chrome.tabs.update(syncTabId, { active: true, url });
+      await chrome.tabs.update(existingId, { active: true, url });
       return { ok: true };
     } catch {
-      syncTabId = null;
+      await clearSyncTabId();
     }
   }
 
   const tab = await chrome.tabs.create({ url, active: true });
-  syncTabId = tab.id;
+  await setSyncTabId(tab.id);
   return { ok: true };
 }
 
@@ -85,8 +102,7 @@ async function getState() {
     storeGet('sync', ['teamDomain']),
   ]);
 
-  const stale =
-    !local.lastSync || Date.now() - local.lastSync > CACHE_TTL_MS;
+  const stale = !local.lastSync || Date.now() - local.lastSync > CACHE_TTL_MS;
 
   return {
     teamDomain: sync.teamDomain || null,
@@ -103,11 +119,13 @@ async function storedApps() {
 }
 
 function clearAll(sendResponse) {
-  chrome.storage.local.clear(() => {
-    chrome.storage.sync.clear(() => {
-      chrome.action.setBadgeText({ text: '' });
-      sendResponse({ ok: true });
-    });
+  Promise.all([
+    chrome.storage.local.clear(),
+    chrome.storage.sync.clear(),
+    chrome.storage.session.clear(),
+  ]).then(() => {
+    chrome.action.setBadgeText({ text: '' });
+    sendResponse({ ok: true });
   });
 }
 

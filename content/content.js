@@ -13,11 +13,17 @@
     if (res.ok) identity = await res.json();
   } catch {}
 
-  if (!identity?.email) return; // login/redirect page — nothing to scrape yet
+  if (!identity?.email) {
+    console.log('[CF Launcher] Not authenticated — skipping scrape');
+    return;
+  }
+
+  console.log('[CF Launcher] Authenticated as', identity.email);
 
   // ── 2. Collect apps, retrying until the React grid renders ───────────────
   async function tryCollect() {
     const apps = scrapeApps();
+    console.log('[CF Launcher] scrapeApps() found', apps.length, 'apps:', apps.map(a => a.name));
     if (apps.length === 0) return false;
 
     chrome.runtime.sendMessage({
@@ -25,6 +31,7 @@
       apps,
       identity: { name: identity.name || '', email: identity.email },
     });
+    console.log('[CF Launcher] Sent APPS_FOUND to background');
     return true;
   }
 
@@ -71,8 +78,7 @@ function scrapeApps() {
 
       if (url.protocol !== 'https:') return;
       if (url.hostname === teamHost) return;
-      if (url.hostname.endsWith('cloudflare.com')) return;
-      if (url.hostname.endsWith('cloudflare.net')) return;
+      if (url.hostname.endsWith('cloudflareaccess.com')) return;
       if (seen.has(url.hostname)) return;
 
       const name = extractName(link);

@@ -165,9 +165,9 @@ async function renderApps(apps, query) {
 
   if (apps.length === 0) {
     scroll.innerHTML = `<div class="empty-state">
-      <div class="empty-icon">📭</div>
-      <div class="empty-title">No apps found</div>
-      <div class="empty-msg">No apps appeared on your App Launcher page. Make sure applications are set to show in the App Launcher in your Zero Trust dashboard.</div>
+      <div class="empty-icon">☁️</div>
+      <div class="empty-title">No apps synced yet</div>
+      <div class="empty-msg">Click the sync button (↻) in the top-right to open your App Launcher and import your apps.</div>
     </div>`;
   }
 }
@@ -217,13 +217,9 @@ async function init() {
     return;
   }
 
-  // ── Have a team domain but no apps yet → go straight to sync ──
-  if (state.apps.length === 0 && !state.identity) {
-    await startSync(state.teamDomain);
-    return;
-  }
-
   // ── Show main screen ──────────────────────────────────────────
+  // Never auto-sync on open — that closes the popup and creates an infinite loop.
+  // Instead show whatever we have (including empty state with a sync button).
   show('main-screen');
 
   // Identity bar
