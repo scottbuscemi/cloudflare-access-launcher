@@ -72,8 +72,8 @@ function scrapeApps() {
 
   root.querySelectorAll('a[href]').forEach(link => {
     try {
-      // Skip links that live inside footer, header, or nav elements
-      if (link.closest('footer, header, nav, [role="navigation"], [role="contentinfo"], [role="banner"]')) return;
+      // Skip links that live inside footer, header, nav, or the top bar
+      if (link.closest('footer, header, nav, [role="navigation"], [role="contentinfo"], [role="banner"], .bar')) return;
 
       let url = new URL(link.href);
 
