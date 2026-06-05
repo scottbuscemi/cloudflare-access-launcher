@@ -1,16 +1,17 @@
-const RECENT_APPS_KEY = 'recent_apps';
+const RECENT_KEY = 'recent_apps';
 const MAX_RECENT = 6;
 
 const PALETTE = [
-  '#4f46e5', '#0ea5e9', '#10b981', '#f59e0b',
-  '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4',
-  '#84cc16', '#f97316'
+  '#4f46e5','#0ea5e9','#10b981','#f59e0b',
+  '#ef4444','#8b5cf6','#ec4899','#06b6d4','#84cc16','#f97316'
 ];
 
-function colorForName(name) {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  return PALETTE[Math.abs(hash) % PALETTE.length];
+// ── Colour helpers ────────────────────────────────────────────────────────────
+
+function colorFor(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h);
+  return PALETTE[Math.abs(h) % PALETTE.length];
 }
 
 function initials(name) {
@@ -19,254 +20,301 @@ function initials(name) {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-function appUrl(app) {
-  const domain = app.domain || '';
-  if (domain.startsWith('http')) return domain;
-  return `https://${domain}`;
-}
+// ── App open / recent tracking ────────────────────────────────────────────────
 
 function openApp(app) {
-  chrome.tabs.create({ url: appUrl(app) });
-  saveRecentApp(app);
+  chrome.tabs.create({ url: app.url || `https://${app.domain}` });
+  saveRecent(app);
   window.close();
 }
 
-async function getRecentApps() {
-  return new Promise(resolve => {
-    chrome.storage.local.get([RECENT_APPS_KEY], data => {
-      resolve(data[RECENT_APPS_KEY] || []);
-    });
+async function getRecent() {
+  return new Promise(resolve =>
+    chrome.storage.local.get([RECENT_KEY], d => resolve(d[RECENT_KEY] || []))
+  );
+}
+
+function saveRecent(app) {
+  getRecent().then(recent => {
+    const slim = { id: app.id, name: app.name, domain: app.domain, logo_url: app.logo_url, url: app.url };
+    const updated = [slim, ...recent.filter(r => r.id !== app.id)].slice(0, MAX_RECENT);
+    chrome.storage.local.set({ [RECENT_KEY]: updated });
   });
 }
 
-function saveRecentApp(app) {
-  getRecentApps().then(recent => {
-    const filtered = recent.filter(r => r.id !== app.id);
-    const updated = [{ id: app.id, name: app.name, domain: app.domain, logo_url: app.logo_url }, ...filtered].slice(0, MAX_RECENT);
-    chrome.storage.local.set({ [RECENT_APPS_KEY]: updated });
-  });
-}
+// ── Icon rendering ────────────────────────────────────────────────────────────
 
-function makeAppIcon(app, size = 40) {
+function makeIcon(app, size = 40) {
   const wrap = document.createElement('div');
   wrap.className = 'app-icon';
-  wrap.style.width = size + 'px';
-  wrap.style.height = size + 'px';
+  wrap.style.cssText = `width:${size}px;height:${size}px`;
 
   if (app.logo_url) {
     const img = document.createElement('img');
     img.src = app.logo_url;
     img.alt = app.name;
-    img.onerror = () => {
-      wrap.innerHTML = '';
-      const fb = makeFallbackIcon(app, size);
-      wrap.appendChild(fb);
-    };
+    img.onerror = () => { wrap.innerHTML = ''; wrap.appendChild(fallbackIcon(app, size)); };
     wrap.appendChild(img);
   } else {
-    wrap.appendChild(makeFallbackIcon(app, size));
+    wrap.appendChild(fallbackIcon(app, size));
   }
   return wrap;
 }
 
-function makeFallbackIcon(app, size) {
+function fallbackIcon(app, size) {
   const div = document.createElement('div');
   div.className = 'app-icon-fallback';
-  div.style.fontSize = Math.floor(size * 0.38) + 'px';
-  div.style.background = colorForName(app.name);
+  div.style.cssText = `font-size:${Math.floor(size * 0.38)}px;background:${colorFor(app.name)}`;
   div.textContent = initials(app.name);
   return div;
 }
 
-function renderAppTile(app) {
+// ── App tile (grid view) ──────────────────────────────────────────────────────
+
+function renderTile(app) {
   const tile = document.createElement('div');
   tile.className = 'app-tile';
   tile.title = `${app.name}\n${app.domain}`;
-
-  const icon = makeAppIcon(app, 40);
-  const nameEl = document.createElement('div');
-  nameEl.className = 'app-name';
-  nameEl.textContent = app.name;
-
-  tile.appendChild(icon);
-  tile.appendChild(nameEl);
+  tile.appendChild(makeIcon(app, 40));
+  const name = document.createElement('div');
+  name.className = 'app-name';
+  name.textContent = app.name;
+  tile.appendChild(name);
   tile.addEventListener('click', () => openApp(app));
   return tile;
 }
 
-function renderAppListItem(app) {
-  const item = document.createElement('div');
-  item.className = 'app-list-item';
+// ── App row (search/list view) ────────────────────────────────────────────────
 
-  const icon = makeAppIcon(app, 32);
+function renderRow(app) {
+  const row = document.createElement('div');
+  row.className = 'app-list-item';
+
+  const icon = makeIcon(app, 32);
   icon.className = 'app-list-icon';
 
   const info = document.createElement('div');
   info.className = 'app-list-info';
-
-  const name = document.createElement('div');
-  name.className = 'app-list-name';
-  name.textContent = app.name;
-
-  const domain = document.createElement('div');
-  domain.className = 'app-list-domain';
-  domain.textContent = app.domain;
-
-  info.appendChild(name);
-  info.appendChild(domain);
+  info.innerHTML = `
+    <div class="app-list-name">${escHtml(app.name)}</div>
+    <div class="app-list-domain">${escHtml(app.domain)}</div>`;
 
   const arrow = document.createElement('div');
   arrow.className = 'app-list-arrow';
   arrow.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`;
 
-  item.appendChild(icon);
-  item.appendChild(info);
-  item.appendChild(arrow);
-  item.addEventListener('click', () => openApp(app));
-  return item;
+  row.appendChild(icon);
+  row.appendChild(info);
+  row.appendChild(arrow);
+  row.addEventListener('click', () => openApp(app));
+  return row;
 }
 
-function renderApps(apps, recentApps, query) {
+// ── Render full app list ──────────────────────────────────────────────────────
+
+async function renderApps(apps, query) {
   const scroll = document.getElementById('app-scroll');
   scroll.innerHTML = '';
 
   if (query) {
     const q = query.toLowerCase();
     const filtered = apps.filter(a =>
-      a.name.toLowerCase().includes(q) ||
-      (a.domain || '').toLowerCase().includes(q)
+      a.name.toLowerCase().includes(q) || (a.domain || '').toLowerCase().includes(q)
     );
-
     if (filtered.length === 0) {
-      scroll.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🔍</div>
-          <div class="empty-title">No apps found</div>
-          <div class="empty-msg">No apps match "<strong>${escapeHtml(query)}</strong>"</div>
-        </div>`;
+      scroll.innerHTML = `<div class="empty-state">
+        <div class="empty-icon">🔍</div>
+        <div class="empty-title">No results</div>
+        <div class="empty-msg">No apps match "<strong>${escHtml(query)}</strong>"</div>
+      </div>`;
       return;
     }
-
     const list = document.createElement('div');
     list.className = 'app-list';
-    filtered.forEach(app => list.appendChild(renderAppListItem(app)));
+    filtered.forEach(a => list.appendChild(renderRow(a)));
     scroll.appendChild(list);
     return;
   }
 
-  const recentIds = new Set(recentApps.map(r => r.id));
-  const recentFull = recentApps.map(r => apps.find(a => a.id === r.id)).filter(Boolean);
-  const allOthers = apps.filter(a => !recentIds.has(a.id));
+  const recent = await getRecent();
+  const recentIds = new Set(recent.map(r => r.id));
+  const recentFull = recent.map(r => apps.find(a => a.id === r.id)).filter(Boolean);
+  const rest = apps.filter(a => !recentIds.has(a.id));
 
   if (recentFull.length > 0) {
-    const label = document.createElement('div');
-    label.className = 'section-label';
-    label.textContent = 'Recently Used';
-    scroll.appendChild(label);
-
+    scroll.appendChild(sectionLabel('Recently Used'));
     const grid = document.createElement('div');
     grid.className = 'app-grid';
-    recentFull.forEach(app => grid.appendChild(renderAppTile(app)));
+    recentFull.forEach(a => grid.appendChild(renderTile(a)));
     scroll.appendChild(grid);
   }
 
-  if (allOthers.length > 0) {
-    const label = document.createElement('div');
-    label.className = 'section-label';
-    label.textContent = recentFull.length > 0 ? `All Apps` : 'Apps';
-
+  if (rest.length > 0) {
+    const label = sectionLabel(recentFull.length ? 'All Apps' : 'Apps');
     const badge = document.createElement('span');
     badge.className = 'badge';
-    badge.textContent = allOthers.length;
+    badge.textContent = rest.length;
     label.appendChild(badge);
-
     scroll.appendChild(label);
 
     const grid = document.createElement('div');
     grid.className = 'app-grid';
-    allOthers.forEach(app => grid.appendChild(renderAppTile(app)));
+    rest.forEach(a => grid.appendChild(renderTile(a)));
     scroll.appendChild(grid);
   }
 
   if (apps.length === 0) {
-    scroll.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-icon">📭</div>
-        <div class="empty-title">No apps configured</div>
-        <div class="empty-msg">Add Access applications in the Cloudflare Zero Trust dashboard, then make sure they're set to appear in the App Launcher.</div>
-      </div>`;
+    scroll.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">📭</div>
+      <div class="empty-title">No apps found</div>
+      <div class="empty-msg">No apps appeared on your App Launcher page. Make sure applications are set to show in the App Launcher in your Zero Trust dashboard.</div>
+    </div>`;
   }
 }
 
-function escapeHtml(str) {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function sectionLabel(text) {
+  const el = document.createElement('div');
+  el.className = 'section-label';
+  el.textContent = text;
+  return el;
 }
 
-function showScreen(id) {
-  ['setup-screen', 'loading-screen', 'error-screen', 'main-screen'].forEach(s => {
-    document.getElementById(s).classList.toggle('hidden', s !== id);
-  });
+// ── Screen switching ──────────────────────────────────────────────────────────
+
+function show(id) {
+  ['setup-screen', 'syncing-screen', 'main-screen'].forEach(s =>
+    document.getElementById(s).classList.toggle('hidden', s !== id)
+  );
 }
 
-function showError(msg) {
-  document.getElementById('error-msg-text').textContent = msg;
-  showScreen('error-screen');
+// ── Sync (open App Launcher tab) ──────────────────────────────────────────────
+
+async function startSync(teamDomain) {
+  show('syncing-screen');
+  await chrome.runtime.sendMessage({ type: 'SYNC', teamDomain });
 }
 
-async function loadApps(force = false) {
-  showScreen('loading-screen');
-
-  const result = await chrome.runtime.sendMessage({ type: 'GET_APPS', force });
-
-  if (!result.success) {
-    if (result.error === 'not_configured') {
-      showScreen('setup-screen');
-    } else {
-      showError(result.error || 'Failed to connect to the Cloudflare API.');
-    }
-    return;
-  }
-
-  showScreen('main-screen');
-
-  const recentApps = await getRecentApps();
-  renderApps(result.apps, recentApps, '');
-
-  const searchInput = document.getElementById('search-input');
-  searchInput.addEventListener('input', () => {
-    renderApps(result.apps, recentApps, searchInput.value.trim());
-  });
-
-  const refreshBtn = document.getElementById('refresh-btn');
-  refreshBtn.addEventListener('click', () => {
-    refreshBtn.classList.add('spinning');
-    chrome.runtime.sendMessage({ type: 'GET_APPS', force: true }, res => {
-      refreshBtn.classList.remove('spinning');
-      if (res.success) {
-        renderApps(res.apps, recentApps, searchInput.value.trim());
-      }
-    });
-  });
-}
+// ── Init ──────────────────────────────────────────────────────────────────────
 
 async function init() {
-  const config = await new Promise(resolve => {
-    chrome.storage.sync.get(['apiToken', 'accountId', 'teamDomain'], resolve);
-  });
+  const state = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
 
-  if (!config.apiToken || !config.accountId) {
-    showScreen('setup-screen');
+  // ── No team domain configured → setup screen ──
+  if (!state.teamDomain) {
+    show('setup-screen');
 
-    document.getElementById('setup-open-options').addEventListener('click', () => {
-      chrome.runtime.openOptionsPage();
+    const input = document.getElementById('setup-team-input');
+    const btn = document.getElementById('setup-connect-btn');
+
+    btn.addEventListener('click', async () => {
+      const domain = input.value.trim().replace(/\.cloudflareaccess\.com\/?$/, '');
+      if (!domain) { input.focus(); return; }
+      await chrome.runtime.sendMessage({ type: 'SAVE_TEAM', teamDomain: domain });
+      await startSync(domain);
     });
+
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
     return;
   }
 
-  const teamDomain = config.teamDomain || '';
-  if (teamDomain) {
-    const launcherLink = document.getElementById('launcher-link');
-    launcherLink.href = `https://${teamDomain}.cloudflareaccess.com`;
+  // ── Have a team domain but no apps yet → go straight to sync ──
+  if (state.apps.length === 0 && !state.identity) {
+    await startSync(state.teamDomain);
+    return;
+  }
+
+  // ── Show main screen ──────────────────────────────────────────
+  show('main-screen');
+
+  // Identity bar
+  if (state.identity?.email) {
+    const bar = document.getElementById('identity-bar');
+    bar.classList.remove('hidden');
+    const name = document.getElementById('identity-name');
+    const email = document.getElementById('identity-email');
+    if (state.identity.name) {
+      name.textContent = state.identity.name;
+      email.textContent = state.identity.email;
+    } else {
+      name.textContent = state.identity.email;
+    }
+  }
+
+  // App Launcher footer link
+  const launcherLink = document.getElementById('launcher-link');
+  launcherLink.href = `https://${state.teamDomain}.cloudflareaccess.com`;
+  launcherLink.addEventListener('click', e => {
+    e.preventDefault();
+    chrome.tabs.create({ url: launcherLink.href });
+    window.close();
+  });
+
+  // Stale notice
+  if (state.stale && state.apps.length > 0) {
+    const notice = document.createElement('div');
+    notice.className = 'stale-notice';
+    notice.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> App list may be out of date`;
+    document.getElementById('app-scroll').before(notice);
+  }
+
+  // Render apps
+  await renderApps(state.apps, '');
+
+  // Search
+  const searchInput = document.getElementById('search-input');
+  searchInput.addEventListener('input', () =>
+    renderApps(state.apps, searchInput.value.trim())
+  );
+
+  // Refresh button
+  const refreshBtn = document.getElementById('refresh-btn');
+  refreshBtn.addEventListener('click', () => startSync(state.teamDomain));
+
+  // Settings button
+  document.getElementById('settings-btn').addEventListener('click', () =>
+    chrome.runtime.openOptionsPage()
+  );
+
+  // Cancel sync (from syncing screen, but main is shown now, so this is a no-op safety net)
+  document.getElementById('syncing-cancel-btn')?.addEventListener('click', () => show('main-screen'));
+
+  // Listen for background update (user finished logging in)
+  chrome.runtime.onMessage.addListener(async msg => {
+    if (msg.type !== 'APPS_READY') return;
+    show('main-screen');
+
+    if (msg.identity?.email) {
+      const bar = document.getElementById('identity-bar');
+      bar.classList.remove('hidden');
+      document.getElementById('identity-name').textContent = msg.identity.name || msg.identity.email;
+      document.getElementById('identity-email').textContent = msg.identity.name ? msg.identity.email : '';
+    }
+
+    launcherLink.href = `https://${state.teamDomain}.cloudflareaccess.com`;
+    await renderApps(msg.apps, searchInput.value.trim());
+    refreshBtn.classList.remove('spinning');
+  });
+}
+
+// Also handle the case where popup was on syncing screen when apps arrive
+chrome.runtime.onMessage.addListener(async msg => {
+  if (msg.type !== 'APPS_READY') return;
+  const isSyncing = !document.getElementById('syncing-screen').classList.contains('hidden');
+  if (!isSyncing) return;
+
+  const state = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+  show('main-screen');
+
+  if (msg.identity?.email) {
+    const bar = document.getElementById('identity-bar');
+    bar.classList.remove('hidden');
+    document.getElementById('identity-name').textContent = msg.identity.name || msg.identity.email;
+    document.getElementById('identity-email').textContent = msg.identity.name ? msg.identity.email : '';
+  }
+
+  const launcherLink = document.getElementById('launcher-link');
+  if (state.teamDomain) {
+    launcherLink.href = `https://${state.teamDomain}.cloudflareaccess.com`;
     launcherLink.addEventListener('click', e => {
       e.preventDefault();
       chrome.tabs.create({ url: launcherLink.href });
@@ -274,16 +322,32 @@ async function init() {
     });
   }
 
-  document.getElementById('settings-btn').addEventListener('click', () => {
-    chrome.runtime.openOptionsPage();
+  document.getElementById('settings-btn').addEventListener('click', () =>
+    chrome.runtime.openOptionsPage()
+  );
+
+  const searchInput = document.getElementById('search-input');
+  await renderApps(msg.apps, '');
+  searchInput.addEventListener('input', () =>
+    renderApps(msg.apps, searchInput.value.trim())
+  );
+});
+
+// ── Cancel from syncing screen ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('syncing-cancel-btn').addEventListener('click', async () => {
+    const state = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+    if (state.apps.length > 0) {
+      show('main-screen');
+    } else {
+      show('setup-screen');
+    }
   });
 
-  document.getElementById('error-retry').addEventListener('click', () => loadApps(true));
-  document.getElementById('error-open-options').addEventListener('click', () => {
-    chrome.runtime.openOptionsPage();
-  });
+  init();
+});
 
-  await loadApps();
+// ── Util ──────────────────────────────────────────────────────────────────────
+function escHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-
-document.addEventListener('DOMContentLoaded', init);

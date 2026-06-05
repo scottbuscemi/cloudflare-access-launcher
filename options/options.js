@@ -12,136 +12,69 @@ function clearStatus(el) {
   el.innerHTML = '';
 }
 
-async function loadSaved() {
-  const config = await new Promise(resolve => {
-    chrome.storage.sync.get(['apiToken', 'accountId', 'teamDomain'], resolve);
-  });
+async function loadState() {
+  const state = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
 
-  if (config.apiToken) {
-    $('api-token').value = config.apiToken;
-    await loadAccounts(config.apiToken, config.accountId);
-  }
+  if (state.teamDomain) {
+    $('team-domain').value = state.teamDomain;
 
-  if (config.teamDomain) {
-    $('team-domain').value = config.teamDomain;
+    $('connected-state').classList.remove('hidden');
+    $('connected-domain-text').textContent = `${state.teamDomain}.cloudflareaccess.com`;
+
+    if (state.identity?.email) {
+      const row = $('identity-row');
+      row.innerHTML = `
+        <div class="identity-pill">
+          <span class="identity-dot-sm"></span>
+          <span>${state.identity.name ? `${state.identity.name} &mdash; ` : ''}${state.identity.email}</span>
+          ${state.lastSync ? `<span class="sync-time">synced ${timeAgo(state.lastSync)}</span>` : ''}
+        </div>`;
+    }
   }
 }
 
-async function loadAccounts(apiToken, selectedId) {
-  const select = $('account-select');
-  select.disabled = true;
-  select.innerHTML = '<option value="">Loading accounts…</option>';
-
-  const result = await chrome.runtime.sendMessage({ type: 'GET_ACCOUNTS', apiToken });
-
-  if (!result.success || !result.accounts?.length) {
-    select.innerHTML = '<option value="">No accounts found</option>';
-    return;
-  }
-
-  select.innerHTML = '';
-  result.accounts.forEach(acc => {
-    const opt = document.createElement('option');
-    opt.value = acc.id;
-    opt.textContent = acc.name;
-    if (acc.id === selectedId) opt.selected = true;
-    select.appendChild(opt);
-  });
-
-  if (!selectedId && result.accounts.length === 1) {
-    select.value = result.accounts[0].id;
-  }
-
-  select.disabled = false;
-  $('save-btn').disabled = false;
-}
-
-$('toggle-token').addEventListener('click', () => {
-  const input = $('api-token');
-  const isPassword = input.type === 'password';
-  input.type = isPassword ? 'text' : 'password';
-  $('toggle-token').textContent = isPassword ? 'Hide' : 'Show';
-});
-
-$('verify-btn').addEventListener('click', async () => {
-  const apiToken = $('api-token').value.trim();
-  const statusEl = $('api-status');
-
-  if (!apiToken) {
-    setStatus(statusEl, 'error', 'Please enter an API token first.');
-    return;
-  }
-
-  setStatus(statusEl, 'info', 'Verifying token…');
-  $('verify-btn').disabled = true;
-
-  const result = await chrome.runtime.sendMessage({ type: 'VALIDATE_TOKEN', apiToken });
-
-  $('verify-btn').disabled = false;
-
-  if (!result.success) {
-    setStatus(statusEl, 'error', 'Invalid API token. Check that it has <strong>Access: Apps and Policies → Read</strong> permission.');
-    return;
-  }
-
-  setStatus(statusEl, 'success', 'Token verified! Loading your accounts…');
-  await loadAccounts(apiToken, null);
-  setStatus(statusEl, 'success', 'Token verified successfully.');
-});
-
-$('save-btn').addEventListener('click', async () => {
-  const apiToken = $('api-token').value.trim();
-  const accountId = $('account-select').value;
-  const teamDomain = $('team-domain').value.trim().replace(/\.cloudflareaccess\.com\/?$/, '');
-  const statusEl = $('api-status');
-
-  if (!apiToken || !accountId) {
-    setStatus(statusEl, 'error', 'Please enter and verify your API token, then select an account.');
-    return;
-  }
-
-  $('save-btn').disabled = true;
-  setStatus(statusEl, 'info', 'Saving…');
-
-  await new Promise(resolve => {
-    chrome.storage.sync.set({ apiToken, accountId, teamDomain }, resolve);
-  });
-
-  await new Promise(resolve => {
-    chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' }, resolve);
-  });
-
-  $('save-btn').disabled = false;
-  setStatus(statusEl, 'success', 'Settings saved! Your apps will appear in the popup.');
-});
-
-$('clear-cache-btn').addEventListener('click', async () => {
-  const statusEl = $('danger-status');
-  setStatus(statusEl, 'info', 'Clearing cache…');
-  await new Promise(resolve => chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' }, resolve));
-  setStatus(statusEl, 'success', 'App cache cleared. Next popup open will refetch apps.');
+$('save-domain-btn').addEventListener('click', async () => {
+  const domain = $('team-domain').value.trim().replace(/\.cloudflareaccess\.com\/?$/, '');
+  const statusEl = $('conn-status');
+  if (!domain) { setStatus(statusEl, 'error', 'Enter a team domain first.'); return; }
+  await chrome.runtime.sendMessage({ type: 'SAVE_TEAM', teamDomain: domain });
+  setStatus(statusEl, 'success', 'Domain saved.');
   setTimeout(() => clearStatus(statusEl), 3000);
+});
+
+$('sync-btn').addEventListener('click', async () => {
+  const domain = $('team-domain').value.trim().replace(/\.cloudflareaccess\.com\/?$/, '');
+  const statusEl = $('conn-status');
+  if (!domain) { setStatus(statusEl, 'error', 'Enter a team domain first.'); return; }
+  await chrome.runtime.sendMessage({ type: 'SAVE_TEAM', teamDomain: domain });
+  await chrome.runtime.sendMessage({ type: 'SYNC', teamDomain: domain });
+  setStatus(statusEl, 'info', 'App Launcher opened in a new tab. Sign in to sync your apps.');
+
+  chrome.runtime.onMessage.addListener(function handler(msg) {
+    if (msg.type !== 'APPS_READY') return;
+    chrome.runtime.onMessage.removeListener(handler);
+    setStatus(statusEl, 'success', `Synced ${msg.apps.length} app${msg.apps.length === 1 ? '' : 's'}.`);
+    setTimeout(() => loadState(), 500);
+  });
 });
 
 $('disconnect-btn').addEventListener('click', async () => {
-  if (!confirm('This will remove your API token and account from the extension. Continue?')) return;
-
-  const statusEl = $('danger-status');
-  await new Promise(resolve => {
-    chrome.storage.sync.remove(['apiToken', 'accountId', 'teamDomain'], resolve);
-  });
-  await new Promise(resolve => chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' }, resolve));
-
-  $('api-token').value = '';
+  if (!confirm('This will remove all stored data including your team domain and cached apps. Continue?')) return;
+  await chrome.runtime.sendMessage({ type: 'CLEAR' });
   $('team-domain').value = '';
-  $('account-select').innerHTML = '<option value="">— Enter API token first, then click Verify —</option>';
-  $('account-select').disabled = true;
-  $('save-btn').disabled = true;
-  chrome.action.setBadgeText({ text: '' });
-
-  setStatus(statusEl, 'success', 'Account disconnected.');
-  clearStatus($('api-status'));
-  setTimeout(() => clearStatus(statusEl), 3000);
+  $('connected-state').classList.add('hidden');
+  clearStatus($('conn-status'));
+  setStatus($('danger-status'), 'success', 'Disconnected.');
+  setTimeout(() => clearStatus($('danger-status')), 3000);
 });
 
-loadSaved();
+function timeAgo(ts) {
+  const mins = Math.floor((Date.now() - ts) / 60_000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+loadState();

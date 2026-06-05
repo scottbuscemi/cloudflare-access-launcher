@@ -8,61 +8,74 @@
 </head>
 <body>
 
-<!-- Setup Screen -->
+<!-- ── Setup Screen ── -->
 <div id="setup-screen" class="hidden">
-  <svg class="setup-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="64" height="64" rx="14" fill="#F48120"/>
-    <path d="M44.5 36.5C44.5 36.5 44.3 35.2 43.3 34.3C42.4 33.5 41.2 33 40 33H23.5C21.3 33 20 31.5 20 29.5C20 27.5 21.5 26 23.5 26H24.5C24.2 25.2 24 24.4 24 23.5C24 19.9 26.9 17 30.5 17C33.2 17 35.5 18.6 36.6 20.9C37.6 20.3 38.8 20 40 20C43.9 20 47 23.1 47 27C47 27.4 46.9 27.7 46.9 28.1C49.2 28.8 51 30.9 51 33.5C51 36.5 48.5 39 45.5 39H23.5C21.6 39 20 37.4 20 35.5C20 33.6 21.6 32 23.5 32" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M28 44L32 48L36 44" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M32 39V48" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
-  </svg>
-  <div class="setup-title">Cloudflare Access Launcher</div>
-  <div class="setup-subtitle">Connect your Cloudflare account to browse and launch your Access-protected apps right from the toolbar.</div>
-  <button class="btn-primary" id="setup-open-options">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-    Get Started
-  </button>
+  <div class="setup-body">
+    <svg class="setup-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="64" height="64" rx="14" fill="#F48120"/>
+      <path d="M44 34C44 34 43.8 32.5 42.7 31.5C41.7 30.6 40.4 30 39 30H21C18.8 30 17 28.4 17 26.2C17 24 18.8 22.4 21 22.4H22C21.7 21.5 21.5 20.5 21.5 19.5C21.5 15.4 24.9 12 29 12C31.9 12 34.4 13.6 35.7 16C36.8 15.3 38.1 14.9 39.5 14.9C43.6 14.9 47 18.3 47 22.4C47 22.8 47 23.2 46.9 23.6C49.4 24.4 51.2 26.7 51.2 29.4C51.2 32.6 48.5 35.2 45.3 35.2H21C18.9 35.2 17.2 33.5 17.2 31.4" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M26 45L32 51L38 45" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M32 36V51" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <div class="setup-title">Cloudflare Access Launcher</div>
+    <div class="setup-subtitle">Enter your organization's team domain to get started. You'll sign in through your existing identity provider.</div>
+
+    <div class="setup-field">
+      <div class="domain-input-wrap">
+        <input
+          class="domain-input"
+          id="setup-team-input"
+          type="text"
+          placeholder="your-team"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <span class="domain-suffix">.cloudflareaccess.com</span>
+      </div>
+      <div class="setup-hint">This is visible in your browser when you access company apps.</div>
+    </div>
+
+    <button class="btn-primary" id="setup-connect-btn">
+      Connect
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    </button>
+  </div>
 </div>
 
-<!-- Loading Screen -->
-<div id="loading-screen" class="hidden">
-  <div class="loader"></div>
-  <div class="loading-text">Fetching apps…</div>
+<!-- ── Syncing Screen ── -->
+<div id="syncing-screen" class="hidden">
+  <div class="syncing-body">
+    <div class="loader"></div>
+    <div class="syncing-title">Opening your App Launcher…</div>
+    <div class="syncing-subtitle">Sign in with your organization's identity provider in the tab that just opened. This window will update automatically.</div>
+    <button class="btn-ghost" id="syncing-cancel-btn">Cancel</button>
+  </div>
 </div>
 
-<!-- Error Screen -->
-<div id="error-screen" class="hidden">
-  <div class="error-icon">⚠️</div>
-  <div class="error-title">Couldn't load apps</div>
-  <div class="error-msg" id="error-msg-text">Something went wrong connecting to the Cloudflare API.</div>
-  <button class="btn-secondary" id="error-retry">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-    Retry
-  </button>
-  <button class="btn-secondary" id="error-open-options" style="margin-top:0">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.1 4.9a9 9 0 0 0-14.2 0"/><path d="M4.9 19.1a9 9 0 0 0 14.2 0"/><path d="M2 12h2m16 0h2M12 2v2m0 16v2"/></svg>
-    Open Settings
-  </button>
-</div>
-
-<!-- Main App Screen -->
+<!-- ── Main Screen ── -->
 <div id="main-screen" class="hidden">
   <div class="header">
     <svg class="header-logo" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect width="28" height="28" rx="6" fill="#F48120"/>
-      <path d="M19 16.2C19 16.2 18.9 15.5 18.3 14.9C17.8 14.4 17.1 14.1 16.5 14.1H8.5C7.4 14.1 6.5 13.3 6.5 12.2C6.5 11.1 7.4 10.3 8.5 10.3H9.1C8.9 9.9 8.8 9.5 8.8 9C8.8 7.1 10.4 5.5 12.3 5.5C13.7 5.5 14.9 6.3 15.5 7.5C16 7.1 16.7 6.9 17.4 6.9C19.3 6.9 20.8 8.4 20.8 10.3C20.8 10.5 20.8 10.7 20.7 10.9C21.9 11.2 22.8 12.3 22.8 13.6C22.8 15.1 21.5 16.4 20 16.4H8.5C7.6 16.4 6.8 15.6 6.8 14.7C6.8 13.8 7.6 13 8.5 13" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
-      <path d="M11 19.5L14 22.5L17 19.5" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M14 17V22.5" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M19.5 15.5C19.5 15.5 19.4 14.7 18.8 14.1C18.2 13.5 17.4 13.2 16.7 13.2H8.1C6.9 13.2 6 12.3 6 11.1C6 9.9 6.9 9.1 8.1 9.1H8.7C8.5 8.7 8.4 8.2 8.4 7.7C8.4 5.6 10.1 4 12.2 4C13.7 4 15 4.8 15.6 6.1C16.2 5.7 16.9 5.4 17.7 5.4C19.8 5.4 21.5 7.1 21.5 9.2C21.5 9.4 21.5 9.6 21.4 9.8C22.7 10.2 23.6 11.4 23.6 12.7C23.6 14.3 22.2 15.6 20.6 15.6H8.1C7.1 15.6 6.3 14.8 6.3 13.8" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M11 20L14 23L17 20" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M14 16.5V23" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
     </svg>
     <span class="header-title"><span>Cloudflare</span> Access</span>
     <div class="header-actions">
-      <button class="icon-btn" id="refresh-btn" title="Refresh apps">
+      <button class="icon-btn spinning-on-load" id="refresh-btn" title="Sync apps">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
       </button>
       <button class="icon-btn" id="settings-btn" title="Settings">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.1 4.9a9 9 0 0 0-14.2 0M4.9 19.1a9 9 0 0 0 14.2 0M2 12h2m16 0h2M12 2v2m0 16v2"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.1 4.9C17.8 3.6 16.1 2.7 14.2 2.3l-.7 1.9a7 7 0 0 0-3 0l-.7-1.9A9.8 9.8 0 0 0 4.9 4.9L6.3 6.7a7 7 0 0 0-1.5 2.6l-2-.3A9.8 9.8 0 0 0 2 12c0 1.7.5 3.4 1.3 4.8l1.8-1a7 7 0 0 0 1.5 2.6l-1.4 1.7c1.3 1.3 3 2.2 4.9 2.6l.7-1.9a7 7 0 0 0 3 0l.7 1.9c1.9-.4 3.6-1.3 4.9-2.6l-1.4-1.7a7 7 0 0 0 1.5-2.6l1.8 1A9.8 9.8 0 0 0 22 12c0-1.7-.5-3.4-1.3-4.8l-1.8 1a7 7 0 0 0-1.5-2.6l1.5-1.7z"/></svg>
       </button>
     </div>
+  </div>
+
+  <div id="identity-bar" class="identity-bar hidden">
+    <span class="identity-dot"></span>
+    <span class="identity-name" id="identity-name"></span>
+    <span class="identity-email" id="identity-email"></span>
   </div>
 
   <div class="search-wrap">
@@ -72,9 +85,7 @@
     </div>
   </div>
 
-  <div class="app-scroll" id="app-scroll">
-    <!-- Populated by JS -->
-  </div>
+  <div class="app-scroll" id="app-scroll"></div>
 
   <div class="footer">
     <a class="footer-link" id="launcher-link" href="#" target="_blank" rel="noopener noreferrer">

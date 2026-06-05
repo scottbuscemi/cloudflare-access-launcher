@@ -141,6 +141,52 @@ input[disabled], select[disabled] {
 
 select option { background: var(--surface2); }
 
+/* ── Domain input ─────────────────────────── */
+.domain-wrap {
+  display: flex; align-items: stretch;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); overflow: hidden;
+  transition: border-color 0.15s;
+}
+.domain-wrap:focus-within { border-color: var(--orange); }
+.domain-wrap input {
+  flex: 1; background: none; border: none;
+  border-radius: 0; padding: 8px 12px;
+}
+.domain-suffix {
+  display: flex; align-items: center;
+  padding: 0 10px;
+  font-size: 12px; color: var(--text-dim);
+  background: var(--surface3);
+  white-space: nowrap;
+  border-left: 1px solid var(--border);
+}
+
+/* ── Connected state ──────────────────────── */
+.connected-info {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 0 12px;
+}
+.connected-dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--green); flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(39,201,63,0.5);
+}
+.connected-label { font-size: 11px; font-weight: 600; color: var(--green); margin-bottom: 1px; }
+.connected-domain { font-size: 12px; color: var(--text-muted); }
+.identity-row { margin-bottom: 12px; }
+.identity-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 10px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 20px; font-size: 12px; color: var(--text-muted);
+}
+.identity-dot-sm { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.sync-time { color: var(--text-dim); margin-left: 2px; }
+
+/* ── About text ───────────────────────────── */
+.about-text { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+
 .actions {
   display: flex;
   gap: 8px;

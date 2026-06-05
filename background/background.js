@@ -1,148 +1,127 @@
-const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
-const CACHE_KEY = 'cached_apps';
-const CACHE_TIMESTAMP_KEY = 'cache_timestamp';
-const CACHE_TTL_MS = 5 * 60 * 1000;
+// Background service worker.
+// Owns all state: team domain config, cached apps, identity, sync tab.
 
-async function getConfig() {
-  return new Promise(resolve => {
-    chrome.storage.sync.get(['apiToken', 'accountId', 'teamDomain'], resolve);
-  });
-}
+const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-async function apiFetch(path, apiToken) {
-  const res = await fetch(`${CF_API_BASE}${path}`, {
-    headers: {
-      'Authorization': `Bearer ${apiToken}`,
-      'Content-Type': 'application/json'
-    }
-  });
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.errors?.[0]?.message || `HTTP ${res.status}`);
-  }
-  return data;
-}
+let syncTabId = null; // tab the extension opened for syncing
 
-async function fetchAllApps(apiToken, accountId) {
-  let allApps = [];
-  let page = 1;
+// ── Message router ────────────────────────────────────────────────────────────
 
-  while (true) {
-    const data = await apiFetch(
-      `/accounts/${accountId}/access/apps?page=${page}&per_page=100`,
-      apiToken
-    );
-    allApps = allApps.concat(data.result);
-    if (data.result.length < 100) break;
-    page++;
-  }
-
-  return allApps.filter(app =>
-    app.app_launcher_visible !== false &&
-    app.type !== 'app_launcher' &&
-    app.type !== 'warp' &&
-    app.type !== 'biso'
-  );
-}
-
-async function refreshApps() {
-  try {
-    const { apiToken, accountId } = await getConfig();
-    if (!apiToken || !accountId) return;
-
-    const apps = await fetchAllApps(apiToken, accountId);
-
-    await chrome.storage.local.set({
-      [CACHE_KEY]: apps,
-      [CACHE_TIMESTAMP_KEY]: Date.now()
-    });
-
-    chrome.action.setBadgeText({ text: apps.length > 0 ? String(apps.length) : '' });
-    chrome.action.setBadgeBackgroundColor({ color: '#F48120' });
-  } catch (err) {
-    console.error('[CF Access] Refresh failed:', err.message);
-  }
-}
-
-chrome.alarms.create('refresh-apps', { periodInMinutes: 5 });
-chrome.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name === 'refresh-apps') refreshApps();
-});
-
-chrome.runtime.onInstalled.addListener(refreshApps);
-chrome.runtime.onStartup.addListener(refreshApps);
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   switch (msg.type) {
-    case 'GET_APPS':
-      handleGetApps(msg.force).then(sendResponse);
+    case 'APPS_FOUND':
+      onAppsFound(msg.apps, msg.identity, sender.tab?.id);
+      sendResponse({ ok: true });
+      return;
+
+    case 'GET_STATE':
+      getState().then(sendResponse);
       return true;
-    case 'VALIDATE_TOKEN':
-      handleValidateToken(msg.apiToken).then(sendResponse);
+
+    case 'SYNC':
+      startSync(msg.teamDomain).then(sendResponse);
       return true;
-    case 'GET_ACCOUNTS':
-      handleGetAccounts(msg.apiToken).then(sendResponse);
+
+    case 'SAVE_TEAM':
+      chrome.storage.sync.set({ teamDomain: msg.teamDomain }, () => sendResponse({ ok: true }));
       return true;
-    case 'CLEAR_CACHE':
-      chrome.storage.local.remove([CACHE_KEY, CACHE_TIMESTAMP_KEY], () => {
-        sendResponse({ success: true });
-      });
+
+    case 'CLEAR':
+      clearAll(sendResponse);
       return true;
   }
 });
 
-async function handleGetApps(force = false) {
-  try {
-    const stored = await new Promise(resolve => {
-      chrome.storage.local.get([CACHE_KEY, CACHE_TIMESTAMP_KEY], resolve);
-    });
+// ── App Launcher tab closed by user before content script fired ───────────────
+chrome.tabs.onRemoved.addListener(tabId => {
+  if (tabId === syncTabId) syncTabId = null;
+});
 
-    const isStale =
-      !stored[CACHE_TIMESTAMP_KEY] ||
-      Date.now() - stored[CACHE_TIMESTAMP_KEY] > CACHE_TTL_MS;
+// ── Passive refresh: content script fires whenever user visits App Launcher ───
+async function onAppsFound(apps, identity, fromTabId) {
+  const prev = await storedApps();
+  if (apps.length === 0 && prev.length > 0) return; // don't wipe good cache on blank
 
-    if (!force && stored[CACHE_KEY] && !isStale) {
-      return { success: true, apps: stored[CACHE_KEY], fromCache: true };
-    }
+  await chrome.storage.local.set({ apps, identity, lastSync: Date.now() });
 
-    const { apiToken, accountId } = await getConfig();
-    if (!apiToken || !accountId) {
-      return { success: false, error: 'not_configured' };
-    }
-
-    const apps = await fetchAllApps(apiToken, accountId);
-
-    await chrome.storage.local.set({
-      [CACHE_KEY]: apps,
-      [CACHE_TIMESTAMP_KEY]: Date.now()
-    });
-
-    chrome.action.setBadgeText({ text: apps.length > 0 ? String(apps.length) : '' });
-    chrome.action.setBadgeBackgroundColor({ color: '#F48120' });
-
-    return { success: true, apps };
-  } catch (err) {
-    return { success: false, error: err.message };
+  // Close the tab only if we opened it
+  if (fromTabId != null && fromTabId === syncTabId) {
+    chrome.tabs.remove(fromTabId).catch(() => {});
+    syncTabId = null;
   }
+
+  // Update badge
+  const count = apps.length;
+  chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+  chrome.action.setBadgeBackgroundColor({ color: '#F48120' });
+
+  // Notify popup if open
+  chrome.runtime.sendMessage({ type: 'APPS_READY', apps, identity }).catch(() => {});
 }
 
-async function handleValidateToken(apiToken) {
-  try {
-    const data = await apiFetch('/user/tokens/verify', apiToken);
-    return { success: data.success };
-  } catch {
-    return { success: false };
+// ── Open the App Launcher tab ─────────────────────────────────────────────────
+async function startSync(teamDomain) {
+  const url = `https://${teamDomain}.cloudflareaccess.com/`;
+
+  // Re-use an existing sync tab
+  if (syncTabId != null) {
+    try {
+      await chrome.tabs.update(syncTabId, { active: true, url });
+      return { ok: true };
+    } catch {
+      syncTabId = null;
+    }
   }
+
+  const tab = await chrome.tabs.create({ url, active: true });
+  syncTabId = tab.id;
+  return { ok: true };
 }
 
-async function handleGetAccounts(apiToken) {
-  try {
-    const data = await apiFetch('/accounts?per_page=100', apiToken);
-    return {
-      success: true,
-      accounts: data.result.map(a => ({ id: a.id, name: a.name }))
-    };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
+// ── State ─────────────────────────────────────────────────────────────────────
+async function getState() {
+  const [local, sync] = await Promise.all([
+    storeGet('local', ['apps', 'identity', 'lastSync']),
+    storeGet('sync', ['teamDomain']),
+  ]);
+
+  const stale =
+    !local.lastSync || Date.now() - local.lastSync > CACHE_TTL_MS;
+
+  return {
+    teamDomain: sync.teamDomain || null,
+    apps: local.apps || [],
+    identity: local.identity || null,
+    lastSync: local.lastSync || null,
+    stale,
+  };
+}
+
+async function storedApps() {
+  const { apps } = await storeGet('local', ['apps']);
+  return apps || [];
+}
+
+function clearAll(sendResponse) {
+  chrome.storage.local.clear(() => {
+    chrome.storage.sync.clear(() => {
+      chrome.action.setBadgeText({ text: '' });
+      sendResponse({ ok: true });
+    });
+  });
+}
+
+// ── Alarms: passive badge refresh ────────────────────────────────────────────
+chrome.alarms.create('badge-refresh', { periodInMinutes: 30 });
+chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name !== 'badge-refresh') return;
+  const { apps } = await storeGet('local', ['apps']);
+  const count = (apps || []).length;
+  chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+  chrome.action.setBadgeBackgroundColor({ color: '#F48120' });
+});
+
+// ── Util ──────────────────────────────────────────────────────────────────────
+function storeGet(area, keys) {
+  return new Promise(resolve => chrome.storage[area].get(keys, resolve));
 }
