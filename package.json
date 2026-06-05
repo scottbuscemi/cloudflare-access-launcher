@@ -1,0 +1,16 @@
+{
+  "name": "cloudflare-access-launcher",
+  "version": "1.0.0",
+  "description": "Chrome extension to browse and launch Cloudflare Access-protected apps from the toolbar.",
+  "scripts": {
+    "icons": "python3 scripts/generate-icons.py",
+    "zip": "cd .. && zip -r cloudflare-access-launcher.zip cloudflare-access-chrome-extension --exclude '*.DS_Store' --exclude '*/.git/*'"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/scottbuscemi/cloudflare-access-launcher"
+  },
+  "keywords": ["cloudflare", "access", "zero-trust", "chrome-extension", "sso"],
+  "author": "Scott Buscemi",
+  "license": "MIT"
+}
