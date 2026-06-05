@@ -1,172 +1,139 @@
 # Cloudflare Access Launcher
 
-A Google Chrome extension that lets you browse and launch all your [Cloudflare Access](https://www.cloudflare.com/products/zero-trust/access/)-protected applications directly from the browser toolbar — similar to the Okta Browser Plugin, but built for Cloudflare Zero Trust.
+A Chrome extension that lets you browse and launch all your [Cloudflare Access](https://www.cloudflare.com/products/zero-trust/access/)-protected apps directly from the browser toolbar — like the Okta Browser Plugin, but for Cloudflare Zero Trust.
 
-![Extension popup showing app grid](screenshots/popup-apps.png)
+No Cloudflare account or API token required. You sign in through your organization's existing identity provider (Google, Okta, Microsoft, etc.).
+
+![Cloudflare Access Launcher popup showing app grid](screenshots/demo3.png)
+
+---
+
+## Screenshots
+
+| Setup | Settings | App Launcher |
+|:---:|:---:|:---:|
+| ![Setup screen](screenshots/demo1.png) | ![Settings page](screenshots/demo2.png) | ![App grid popup](screenshots/demo3.png) |
+
+**Setup** — Enter your team domain once to get started. **Settings** — Shows your connected account and signed-in identity. **App Launcher** — Browse and launch apps with one click; your app count appears on the toolbar badge.
 
 ---
 
 ## Features
 
-- **App grid** — Browse all your Access-protected apps in one place, with logos and names
-- **Smart search** — Filter apps instantly as you type
-- **Recently used** — Quick access to your most recent apps at the top
-- **One-click launch** — Opens apps in a new tab; Cloudflare Access handles SSO automatically
-- **App count badge** — See how many apps you have right on the toolbar icon
-- **Direct App Launcher link** — Jump straight to your `*.cloudflareaccess.com` portal
-- **Auto-refresh** — App list refreshes every 5 minutes in the background
-
-## Screenshots
-
-| Popup — App Grid | Popup — Search | Settings Page |
-|:---:|:---:|:---:|
-| ![App Grid](screenshots/popup-apps.png) | ![Search](screenshots/popup-search.png) | ![Settings](screenshots/options.png) |
+- **No API token needed** — signs in through your org's IdP, just like logging into any Access app
+- **App grid** — browse all your Access-protected apps in one place, with logos and names
+- **Smart search** — filter apps instantly as you type
+- **Recently used** — quick access to your most recent apps at the top
+- **One-click launch** — opens apps in a new tab; Cloudflare Access handles SSO automatically
+- **App count badge** — see how many apps you have right on the toolbar icon
+- **Passive sync** — visiting your App Launcher in any tab automatically refreshes the extension's cache
 
 ---
 
 ## Installation
 
-### Prerequisites
-
-- Google Chrome (or any Chromium-based browser)
-- A [Cloudflare Zero Trust](https://one.dash.cloudflare.com/) account with Access applications configured
-- A Cloudflare API token
-
-### 1. Create a Cloudflare API Token
-
-1. Go to [Cloudflare Dashboard → Profile → API Tokens](https://dash.cloudflare.com/profile/api-tokens)
-2. Click **Create Token** → **Create Custom Token**
-3. Give it a name (e.g. `Access Launcher Extension`)
-4. Under **Permissions**, add:
-   - **Account → Access: Apps and Policies → Read**
-5. Optionally restrict to specific accounts
-6. Click **Continue to Summary** → **Create Token**
-7. Copy the token (you'll only see it once)
-
-### 2. Load the Extension in Chrome
+### 1. Clone and generate icons
 
 ```bash
-# Clone the repository
 git clone https://github.com/scottbuscemi/cloudflare-access-launcher.git
 cd cloudflare-access-launcher
 
-# Generate the icons (requires Python 3, no extra packages)
+# Generates icons/icon{16,32,48,128}.png — requires Python 3, no extra packages
 python3 scripts/generate-icons.py
 ```
 
-Then in Chrome:
+### 2. Load into Chrome
 
-1. Navigate to `chrome://extensions`
-2. Enable **Developer mode** (toggle in the top-right)
-3. Click **Load unpacked**
-4. Select the project folder (`cloudflare-access-launcher/`)
+1. Go to `chrome://extensions`
+2. Enable **Developer mode** (toggle, top-right)
+3. Click **Load unpacked** → select the `cloudflare-access-launcher/` folder
 
-### 3. Configure the Extension
+### 3. Connect to your App Launcher
 
-1. Click the extension icon in the toolbar (or the puzzle piece → Cloudflare Access Launcher)
-2. Click **Get Started** to open the Settings page
-3. Paste your API token and click **Verify Token**
-4. Select your Cloudflare account from the dropdown
-5. (Optional) Enter your team domain (e.g. `acme` for `acme.cloudflareaccess.com`)
-6. Click **Save Settings**
+1. Click the extension icon in the toolbar
+2. Enter your team domain — the subdomain of `cloudflareaccess.com` your org uses (e.g. `acme` for `acme.cloudflareaccess.com`)
+3. Click **Connect**
+4. Your App Launcher opens in a new tab — sign in with your identity provider if prompted
+5. The extension reads your apps and closes the tab automatically
 
-The popup will now show all your Access apps!
+That's it. Your apps now appear in the popup.
 
 ---
 
 ## How It Works
 
+The extension uses a **content script** that runs on your `*.cloudflareaccess.com` App Launcher page. When you sync, it:
+
+1. Opens your App Launcher in a new tab
+2. Confirms you're authenticated via `/cdn-cgi/access/get-identity`
+3. Reads app tiles directly from the rendered page
+4. Sends the app list to the extension and closes the tab
+
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     Chrome Extension                         │
-│                                                              │
-│  ┌──────────┐   API Token    ┌──────────────────────────┐   │
-│  │  Popup   │ ─────────────▶ │   Background Worker      │   │
-│  │          │                │                          │   │
-│  │ App Grid │ ◀──────────── │  GET /accounts/{id}/     │   │
-│  │  Search  │   App list     │       access/apps        │   │
-│  │ Recent   │                └──────────┬───────────────┘   │
-│  └──────────┘                           │                   │
-│       │                                 ▼                   │
-│       │ click                  Cloudflare API               │
-│       ▼                        (api.cloudflare.com)         │
-│  Open new tab                                               │
-│  https://{app.domain}                                       │
-└─────────────────────────────────────────────────────────────┘
-         │
-         ▼
-  Cloudflare Access checks CF_Authorization cookie
-         │
-   ┌─────┴────────┐
-   │ Authenticated │  → App loads directly
-   │   Not authed  │  → Redirects to {team}.cloudflareaccess.com for IdP login
-   └──────────────┘
+  Click ↻ in popup
+       │
+       ▼
+  Opens {team}.cloudflareaccess.com
+       │
+       ├─ Not logged in → complete IdP login (Google/Okta/Microsoft/etc.)
+       │
+       └─ Logged in → content script reads app tiles → tab closes
+                                  │
+                                  ▼
+                        Apps appear in popup
+                        Badge shows app count
 ```
 
-**Two separate auth contexts:**
-
-| What | Purpose | Credential |
-|---|---|---|
-| API Token | Fetch the list of apps | Cloudflare API Token |
-| Access session | Actually use the apps | CF_Authorization cookie (set by your IdP via Cloudflare Access) |
-
-The extension manages only the first — listing apps. SSO into each app is handled entirely by Cloudflare Access and your configured Identity Provider (Google, Microsoft, Okta, etc.).
+Clicking an app opens it in a new tab. Cloudflare Access checks your existing session cookie — if you're already authenticated you go straight through; if not, you're prompted to log in once.
 
 ---
 
-## App Launcher Configuration in Cloudflare
+## App Launcher setup in Cloudflare
 
-For apps to appear in the extension, they must be visible in the App Launcher:
+For an app to appear in the extension, it must be set to show in the App Launcher:
 
 1. Go to [Zero Trust Dashboard](https://one.dash.cloudflare.com/) → **Access** → **Applications**
 2. Edit an application → **Settings** tab
-3. Ensure **Show in App Launcher** is enabled
-
-Apps with `app_launcher_visible: false` are filtered out automatically.
+3. Enable **Show in App Launcher**
 
 ---
 
-## Development
+## Project structure
 
 ```
-cloudflare-access-chrome-extension/
-├── manifest.json          # Extension manifest (MV3)
-├── popup/
-│   ├── popup.html         # Extension popup UI
-│   ├── popup.js           # Popup logic — renders app grid, search, recents
-│   └── popup.css          # Styles — dark theme with Cloudflare branding
+cloudflare-access-launcher/
+├── manifest.json           # MV3 extension manifest
+├── content/
+│   └── content.js          # Runs on *.cloudflareaccess.com — reads app tiles
 ├── background/
-│   └── background.js      # Service worker — Cloudflare API, caching, badge
+│   └── background.js       # Service worker — manages sync tab, caches apps
+├── popup/
+│   ├── popup.html
+│   ├── popup.js            # App grid, search, recently used
+│   └── popup.css           # Dark theme with Cloudflare branding
 ├── options/
-│   ├── options.html        # Settings page
-│   ├── options.js          # Token verify, account select, save/disconnect
-│   └── options.css         # Settings page styles
-├── icons/                  # Generated PNG icons (run generate-icons.py)
+│   ├── options.html
+│   ├── options.js          # Team domain config, sync, disconnect
+│   └── options.css
+├── icons/                  # PNG icons (generated by generate-icons.py)
 └── scripts/
-    └── generate-icons.py   # Pure-Python PNG icon generator (no dependencies)
+    └── generate-icons.py   # Pure-Python icon generator, no dependencies
 ```
-
-### Regenerating Icons
-
-```bash
-python3 scripts/generate-icons.py
-```
-
-No pip packages needed — uses only Python's `struct` and `zlib` stdlib modules.
 
 ---
 
 ## Privacy & Security
 
-- Your API token is stored in Chrome's encrypted `chrome.storage.sync` — it never leaves your browser except to make requests to `api.cloudflare.com`.
-- No data is sent to any third-party server.
-- The extension only requests `storage`, `tabs`, and `alarms` permissions, plus `https://api.cloudflare.com/*` host access.
+- No Cloudflare API token or account credentials are ever stored or transmitted
+- Your team domain is stored locally in Chrome's `chrome.storage.sync`
+- App data is read directly from your authenticated App Launcher session — no third-party servers involved
+- Permissions used: `storage`, `tabs`, `alarms`, and `https://*.cloudflareaccess.com/*`
 
 ---
 
 ## Contributing
 
-PRs welcome! This was built as an internal demo at Cloudflare. If you're a Cloudflare employee or customer who wants to extend it, go for it.
+PRs welcome. Built as an internal demo at Cloudflare — if you work here or use Cloudflare Access and want to extend it, go for it.
 
 ---
 
