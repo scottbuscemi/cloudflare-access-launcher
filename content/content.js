@@ -55,6 +55,14 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// Words that identify non-app utility links (privacy policy, support, etc.)
+const UTILITY_WORDS = [
+  'privacy', 'policy', 'terms', 'support', 'help center',
+  'contact', 'legal', 'accessibility', 'cookie', 'copyright',
+  'sign out', 'sign in', 'log out', 'log in', 'logout', 'login',
+  'feedback', 'report a bug', 'status',
+];
+
 function scrapeApps() {
   const teamHost = location.hostname; // e.g. "acme.cloudflareaccess.com"
   const seen = new Map();             // keyed by resolved hostname
@@ -64,6 +72,9 @@ function scrapeApps() {
 
   root.querySelectorAll('a[href]').forEach(link => {
     try {
+      // Skip links that live inside footer, header, or nav elements
+      if (link.closest('footer, header, nav, [role="navigation"], [role="contentinfo"], [role="banner"]')) return;
+
       let url = new URL(link.href);
 
       // Resolve Access redirect URLs to the real destination
@@ -83,6 +94,10 @@ function scrapeApps() {
 
       const name = extractName(link);
       if (!name) return;
+
+      // Skip links whose visible text identifies them as utility/legal links
+      const nameLower = name.toLowerCase();
+      if (UTILITY_WORDS.some(w => nameLower.includes(w))) return;
 
       const imgEl = link.querySelector('img:not([aria-hidden="true"])');
       const logoUrl =
